@@ -25,13 +25,6 @@ var OrbisAuth = (function(){
     liveStreamingNotEnabled:'Live streaming isn\'t turned on for this channel. Turn it on at youtube.com/features, then sign in again.'
   };
 
-  function clone(o){
-    var c = {}, k;
-    if(o && typeof o === 'object'){
-      for(k in o){ if(Object.prototype.hasOwnProperty.call(o, k)) c[k] = o[k]; }
-    }
-    return c;
-  }
   function form(o){ return Object.keys(o).map(function(k){ return encodeURIComponent(k) + '=' + encodeURIComponent(o[k]); }).join('&'); }
   function postForm(url, o){
     return fetch(url, {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:form(o)})
@@ -121,25 +114,89 @@ var OrbisAuth = (function(){
       .then(function(r){ return r.json().catch(function(){ return {ok:false}; }).then(function(j){ if(!r.ok || !j || !j.ok) return fail('settings'); return j; }); });
   }
 
-  // Saves a signed-in account's stream address and settings on the console.
-  function apply(settings, account){
-    return fetch('/rtmp/config', {method:'POST', headers:{'Content-Type':'text/plain'}, body:account.url})
-      .then(function(r){ return r.json().catch(function(){ return {ok:false}; }).then(function(j){ return r.ok && j && j.ok; }); })
-      .then(function(ok){
-        if(!ok) return fail('rtmp');
-        var next = clone(settings);
-        next.dest = account.dest;
-        delete next.twitch; delete next.youtube;
-        if(account.twitch) next.twitch = account.twitch;
-        if(account.youtube) next.youtube = account.youtube;
-        return save(next).then(function(j){
-          settings.dest = next.dest;
-          delete settings.twitch; delete settings.youtube;
-          if(next.twitch) settings.twitch = next.twitch;
-          if(next.youtube) settings.youtube = next.youtube;
-          return j;
-        });
+  // Resolves to 'ok', 'failed', or 'old' when the daemon predates the request. After an update the
+  // previous daemon keeps running until the console restarts, while these pages are already new.
+  function daemon(path, body){
+    return fetch(path, {method:'POST', headers:{'Content-Type':'text/plain'}, body:body || ''})
+      .then(function(r){ return r.text(); })
+      .then(function(t){
+        if(t === 'Unavailable route') return 'old';
+        try { return JSON.parse(t).ok ? 'ok' : 'failed'; } catch(e) { return 'failed'; }
       });
+  }
+
+  // Applies edit() to the settings stored on the console, which another page may have changed, and
+  // then brings the caller's copy up to date.
+  function update(settings, edit){
+    return fetch('/oc/settings', {cache:'no-store'}).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; }).then(function(next){
+      if(!next || typeof next !== 'object') return fail('settings');
+      edit(next);
+      return save(next).then(function(j){
+        ['dest', 'twitch', 'youtube'].forEach(function(k){ if(next[k]) settings[k] = next[k]; else delete settings[k]; });
+        return j;
+      });
+    });
+  }
+
+  // Runs account changes one at a time, so the daemon and the settings end on the same service.
+  var last = Promise.resolve();
+  function queued(change){
+    return function(settings, arg){
+      var p = last.then(function(){ return change(settings, arg); });
+      last = p.catch(function(){});
+      return p;
+    };
+  }
+
+  // Streams to the previous account again when the settings that name the new one weren't stored.
+  function restore(settings, name){
+    return function(err){
+      var prev = settings.dest;
+      if(prev === name || !active(settings)) return Promise.reject(err);
+      return daemon('/rtmp/account?select=' + prev).catch(function(){}).then(function(){ return Promise.reject(err); });
+    };
+  }
+
+  // The signed-in account being streamed to, or null when the destination uses a pasted key.
+  function active(settings){
+    var d = settings && settings.dest;
+    return (d === 'Twitch' && settings.twitch) || (d === 'YouTube' && settings.youtube) || null;
+  }
+
+  // Saves a signed-in account's stream address and settings on the console, and streams to it.
+  // The other service stays signed in.
+  function apply(settings, account){
+    return daemon('/rtmp/account?save=' + account.dest, account.url).then(function(r){
+      return r === 'old' ? daemon('/rtmp/config', account.url) : r;
+    }).then(function(r){
+      if(r !== 'ok') return fail('rtmp');
+      return update(settings, function(s){
+        s.dest = account.dest;
+        if(account.twitch) s.twitch = account.twitch;
+        if(account.youtube) s.youtube = account.youtube;
+      }).catch(restore(settings, account.dest));
+    });
+  }
+
+  // Streams to an account that is already signed in.
+  function select(settings, name){
+    return daemon('/rtmp/account?select=' + name).then(function(r){
+      if(r !== 'ok') return fail('select');
+      return update(settings, function(s){ s.dest = name; }).catch(restore(settings, name));
+    });
+  }
+
+  function signOut(settings, name){
+    return daemon('/rtmp/account?forget=' + name).then(function(r){
+      if(r === 'failed') return fail('settings');
+      return update(settings, function(s){ delete s[name.toLowerCase()]; });
+    });
+  }
+
+  // Records a destination whose key was pasted. A pasted Twitch or YouTube key replaces that sign-in.
+  function useKey(settings, name){
+    var out = SERVICES[name] ? signOut(settings, name) : Promise.resolve();
+    return out.then(function(){ return update(settings, function(s){ s.dest = name; }); });
   }
 
   // Calls the Twitch API for the signed-in account, refreshing its token once when it has expired.
@@ -173,5 +230,5 @@ var OrbisAuth = (function(){
 
   function message(err){ return MESSAGES[err && err.message] || 'Couldn\'t sign in. Try again.'; }
 
-  return {signIn:signIn, apply:apply, save:save, helix:helix, message:message};
+  return {signIn:signIn, active:active, apply:queued(apply), select:queued(select), signOut:queued(signOut), useKey:queued(useKey), helix:helix, message:message};
 })();

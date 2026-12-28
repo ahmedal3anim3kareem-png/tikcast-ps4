@@ -546,14 +546,108 @@ static void json_get_nested_str(const char *j, const char *obj_key, const char *
   out[0] = '\0';
   const char *p = json_find_val(j, obj_key);
   if (!p || *p != '{') return;
-  const char *end = strchr(p, '}');
-  if (!end) return;
+  const char *end = p;
+  for (int quoted = 0; *end && (quoted || *end != '}'); end++) {
+    if (*end == '\\' && end[1]) end++;
+    else if (*end == '"') quoted = !quoted;
+  }
+  if (!*end) return;
   size_t len = (size_t)(end - p + 1);
   if (len >= 1024) len = 1023;
   char sub[1024];
   memcpy(sub, p, len);
   sub[len] = '\0';
   json_get_str(sub, sub_key, out, cap);
+}
+
+/* /oc/settings as the launcher needs it. Rewriting it from this struct keeps both sign-ins. */
+typedef struct {
+  char dest[64];
+  char tw_token[256];
+  char tw_refresh[256];
+  char tw_id[64];
+  char tw_login[64];
+  char yt_name[512]; /* 100 characters, up to 4 bytes each */
+} oc_accounts_t;
+
+static int accounts_load(uint16_t port, oc_accounts_t *a) {
+  char buf[4096];
+  memset(a, 0, sizeof(*a));
+  if (http_request(port, "GET", "/oc/settings", buf, sizeof(buf)) != 0 || !strchr(buf, '{')) return -1;
+  json_get_str(buf, "dest", a->dest, sizeof(a->dest));
+  json_get_nested_str(buf, "twitch", "token", a->tw_token, sizeof(a->tw_token));
+  json_get_nested_str(buf, "twitch", "refresh", a->tw_refresh, sizeof(a->tw_refresh));
+  json_get_nested_str(buf, "twitch", "id", a->tw_id, sizeof(a->tw_id));
+  json_get_nested_str(buf, "twitch", "login", a->tw_login, sizeof(a->tw_login));
+  json_get_nested_str(buf, "youtube", "name", a->yt_name, sizeof(a->yt_name));
+  return 0;
+}
+
+static int accounts_store(uint16_t port, const oc_accounts_t *a) {
+  char json[4096], resp[512];
+  char dest[128], token[512], refresh[512], id[128], login[128], name[1024];
+  json_escape_str(a->dest, dest, sizeof(dest));
+  json_escape_str(a->tw_token, token, sizeof(token));
+  json_escape_str(a->tw_refresh, refresh, sizeof(refresh));
+  json_escape_str(a->tw_id, id, sizeof(id));
+  json_escape_str(a->tw_login, login, sizeof(login));
+  json_escape_str(a->yt_name, name, sizeof(name));
+  size_t n = (size_t)snprintf(json, sizeof(json), "{\"dest\":\"%s\"", dest);
+  if (a->tw_id[0])
+    n += (size_t)snprintf(json + n, sizeof(json) - n,
+                          ",\"twitch\":{\"token\":\"%s\",\"refresh\":\"%s\",\"id\":\"%s\",\"login\":\"%s\"}",
+                          token, refresh, id, login);
+  if (a->yt_name[0]) n += (size_t)snprintf(json + n, sizeof(json) - n, ",\"youtube\":{\"name\":\"%s\"}", name);
+  snprintf(json + n, sizeof(json) - n, "}");
+  return http_post_body(port, "/oc/settings", "application/json", json, resp, sizeof(resp)) == 0 &&
+                 strstr(resp, "\"ok\":true")
+             ? 0
+             : -1;
+}
+
+/* op is save, select or forget; url is only used by save. Returns 1 when the daemon predates the
+ * request: after an update the previous daemon runs until the console restarts. */
+static int account_request(uint16_t port, const char *op, const char *service, const char *url) {
+  char path[64], resp[512];
+  snprintf(path, sizeof(path), "/rtmp/account?%s=%s", op, service);
+  if (http_post_body(port, path, "text/plain", url ? url : "", resp, sizeof(resp)) != 0) return -1;
+  if (strstr(resp, "\"ok\":true")) return 0;
+  return strstr(resp, "Unavailable route") ? 1 : -1;
+}
+
+static int account_save(uint16_t port, const char *service, const char *url) {
+  char resp[512];
+  int rc = account_request(port, "save", service, url);
+  if (rc != 1) return rc;
+  return http_post_body(port, "/rtmp/config", "text/plain", url, resp, sizeof(resp)) == 0 &&
+                 strstr(resp, "\"ok\":true")
+             ? 0
+             : -1;
+}
+
+/* Streams to the previous account again when the settings that name the new one weren't stored. */
+static void account_restore(uint16_t port, const oc_accounts_t *a, const char *previous) {
+  if ((strcmp(previous, "Twitch") == 0 && a->tw_id[0]) || (strcmp(previous, "YouTube") == 0 && a->yt_name[0]))
+    (void)account_request(port, "select", previous, NULL);
+}
+
+static int account_select(uint16_t port, const char *service) {
+  oc_accounts_t a;
+  char previous[sizeof(a.dest)];
+  if (accounts_load(port, &a) != 0 || account_request(port, "select", service, NULL) != 0) return -1;
+  memcpy(previous, a.dest, sizeof(previous));
+  snprintf(a.dest, sizeof(a.dest), "%s", service);
+  if (accounts_store(port, &a) == 0) return 0;
+  account_restore(port, &a, previous);
+  return -1;
+}
+
+static int account_sign_out(uint16_t port, const char *service) {
+  oc_accounts_t a;
+  if (accounts_load(port, &a) != 0 || account_request(port, "forget", service, NULL) < 0) return -1;
+  if (strcmp(service, "YouTube") == 0) a.yt_name[0] = '\0';
+  else a.tw_id[0] = '\0';
+  return accounts_store(port, &a);
 }
 
 /* Native PS4 On-Screen Keyboard (SceImeDialog) using UTF-16LE buffer */
@@ -845,7 +939,8 @@ static void *signin_worker(void *arg) {
   }
 
   char rtmp_url[512] = "";
-  char settings_json[1024] = "";
+  oc_accounts_t account;
+  memset(&account, 0, sizeof(account));
   char acct_name[96] = "";
 
   if (si->is_youtube) {
@@ -858,7 +953,8 @@ static void *signin_worker(void *arg) {
       pthread_mutex_unlock(&si->mu);
       return NULL;
     }
-    json_get_str(resp, "title", acct_name, sizeof(acct_name));
+    json_get_str(resp, "title", account.yt_name, sizeof(account.yt_name));
+    snprintf(acct_name, sizeof(acct_name), "%s", account.yt_name);
     if (!acct_name[0]) {
       pthread_mutex_lock(&si->mu);
       snprintf(si->done_toast, sizeof(si->done_toast), "This Google account has no YouTube channel.");
@@ -896,9 +992,6 @@ static void *signin_worker(void *arg) {
       return NULL;
     }
     snprintf(rtmp_url, sizeof(rtmp_url), "%s/%s", ing_addr, stream_name);
-    char esc_name[192];
-    json_escape_str(acct_name, esc_name, sizeof(esc_name));
-    snprintf(settings_json, sizeof(settings_json), "{\"dest\":\"YouTube\",\"youtube\":{\"name\":\"%s\"}}", esc_name);
   } else {
     if (oc_https_request("GET", "https://api.twitch.tv/helix/users",
                          NULL, access_tok, OC_TWITCH_CLIENT_ID, NULL, resp, sizeof(resp), &st) != 0 ||
@@ -940,14 +1033,10 @@ static void *signin_worker(void *arg) {
     }
     snprintf(rtmp_url, sizeof(rtmp_url), "rtmp://ingest.global-contribute.live-video.net/app/%s", skey);
     snprintf(acct_name, sizeof(acct_name), "@%s", tw_login);
-    char etok[256], eref[256], eid[128], elog[128];
-    json_escape_str(access_tok, etok, sizeof(etok));
-    json_escape_str(refresh_tok, eref, sizeof(eref));
-    json_escape_str(tw_id, eid, sizeof(eid));
-    json_escape_str(tw_login, elog, sizeof(elog));
-    snprintf(settings_json, sizeof(settings_json),
-             "{\"dest\":\"Twitch\",\"twitch\":{\"token\":\"%s\",\"refresh\":\"%s\",\"id\":\"%s\",\"login\":\"%s\"}}",
-             etok, eref, eid, elog);
+    snprintf(account.tw_token, sizeof(account.tw_token), "%s", access_tok);
+    snprintf(account.tw_refresh, sizeof(account.tw_refresh), "%s", refresh_tok);
+    snprintf(account.tw_id, sizeof(account.tw_id), "%s", tw_id);
+    snprintf(account.tw_login, sizeof(account.tw_login), "%s", tw_login);
   }
 
   if (si->cancel) {
@@ -958,11 +1047,23 @@ static void *signin_worker(void *arg) {
     return NULL;
   }
 
-  char local_resp[512];
-  int ok1 = (http_post_body(si->port, "/rtmp/config", "text/plain", rtmp_url, local_resp, sizeof(local_resp)) == 0 &&
-             strstr(local_resp, "\"ok\":true") != NULL);
-  int ok2 = ok1 && (http_post_body(si->port, "/oc/settings", "application/json", settings_json, local_resp, sizeof(local_resp)) == 0 &&
-                    strstr(local_resp, "\"ok\":true") != NULL);
+  const char *service = si->is_youtube ? "YouTube" : "Twitch";
+  oc_accounts_t saved;
+  int ok2 = accounts_load(si->port, &saved) == 0 && account_save(si->port, service, rtmp_url) == 0;
+  if (ok2) {
+    const oc_accounts_t before = saved;
+    if (si->is_youtube) {
+      snprintf(saved.yt_name, sizeof(saved.yt_name), "%s", account.yt_name);
+    } else {
+      memcpy(saved.tw_token, account.tw_token, sizeof(saved.tw_token));
+      memcpy(saved.tw_refresh, account.tw_refresh, sizeof(saved.tw_refresh));
+      memcpy(saved.tw_id, account.tw_id, sizeof(saved.tw_id));
+      memcpy(saved.tw_login, account.tw_login, sizeof(saved.tw_login));
+    }
+    snprintf(saved.dest, sizeof(saved.dest), "%s", service);
+    ok2 = accounts_store(si->port, &saved) == 0;
+    if (!ok2 && strcmp(before.dest, service) != 0) account_restore(si->port, &before, before.dest);
+  }
   if (si->poller) si->poller->wake_now = 1;
 
   pthread_mutex_lock(&si->mu);
@@ -984,10 +1085,18 @@ static void save_manual_dest(uint16_t port, oc_poller_t *poller, const char *des
     snprintf(toast, toast_cap, "That stream address or key wasn't accepted.");
     return;
   }
-  char sj[160];
-  snprintf(sj, sizeof(sj), "{\"dest\":\"%s\"}", dest_name);
-  if (http_post_body(port, "/oc/settings", "application/json", sj, resp, sizeof(resp)) == 0 &&
-      strstr(resp, "\"ok\":true")) {
+  /* A pasted Twitch or YouTube key replaces that service's sign-in; the other one stays. */
+  oc_accounts_t a;
+  int ok = accounts_load(port, &a) == 0;
+  if (ok && strcmp(dest_name, "Twitch") == 0 && a.tw_id[0]) {
+    ok = account_request(port, "forget", dest_name, NULL) >= 0;
+    a.tw_id[0] = '\0';
+  } else if (ok && strcmp(dest_name, "YouTube") == 0 && a.yt_name[0]) {
+    ok = account_request(port, "forget", dest_name, NULL) >= 0;
+    a.yt_name[0] = '\0';
+  }
+  snprintf(a.dest, sizeof(a.dest), "%s", dest_name);
+  if (ok && accounts_store(port, &a) == 0) {
     snprintf(toast, toast_cap, "%s saved on the console.", dest_name);
   } else {
     snprintf(toast, toast_cap, "Couldn't save settings on the console.");
@@ -1294,6 +1403,14 @@ int main(void) {
               menu_shown = 1;
             } else if (cur->action_id == ACT_SIGNIN_TWITCH || cur->action_id == ACT_SIGNIN_YOUTUBE) {
               int is_yt = (cur->action_id == ACT_SIGNIN_YOUTUBE);
+              const char *service = is_yt ? "YouTube" : "Twitch";
+              int signed_in = is_yt ? st.youtube_name[0] != '\0' : st.twitch_login[0] != '\0';
+              if (signed_in && strcmp(st.dest, service) != 0 && account_select((uint16_t)daemon_port, service) == 0) {
+                snprintf(toast, sizeof(toast), "Destination set to %s.", service);
+                toast_until = now + 4500;
+                poller.wake_now = 1;
+                continue;
+              }
               pthread_mutex_lock(&signin.mu);
               signin.active = 1;
               signin.is_youtube = is_yt;
@@ -1314,10 +1431,10 @@ int main(void) {
                 snprintf(toast, sizeof(toast), "Couldn't start sign-in.");
                 toast_until = now + 4500;
               }
-            } else if (cur->action_id == ACT_SIGNOUT) {
-              int ok = (http_post_body((uint16_t)daemon_port, "/oc/settings", "application/json", "{}", resp, sizeof(resp)) == 0 &&
-                        strstr(resp, "\"ok\":true") != NULL);
-              snprintf(toast, sizeof(toast), "%s", ok ? "Signed out." : "Couldn't sign out.");
+            } else if (cur->action_id == ACT_SIGNOUT_TWITCH || cur->action_id == ACT_SIGNOUT_YOUTUBE) {
+              const char *service = cur->action_id == ACT_SIGNOUT_YOUTUBE ? "YouTube" : "Twitch";
+              int ok = account_sign_out((uint16_t)daemon_port, service) == 0;
+              snprintf(toast, sizeof(toast), ok ? "Signed out of %s." : "Couldn't sign out of %s. Try again.", service);
               toast_until = now + 4500;
               poller.wake_now = 1;
             } else if (cur->action_id == ACT_KEY_FACEBOOK || cur->action_id == ACT_KEY_RESTREAM ||
