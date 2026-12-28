@@ -39,7 +39,15 @@ typedef struct {
 
 typedef struct {
   tap_source_t src[TAP_SOURCES];
+  int32_t mic; /* handle of the microphone, metered apart from the game */
+  uint16_t peak[3]; /* game left, game right, microphone; the reader clears them */
 } tap_mixer_t;
+
+static inline void tap_peak(uint16_t *peak, int32_t v) {
+  if (v < 0) v = -v;
+  if (v > 32767) v = 32767;
+  if (v > *peak) *peak = (uint16_t)v;
+}
 
 static inline int tap_type_supported(int32_t type) {
   return type == TAP_PORT_TYPE_MAIN || type == TAP_PORT_TYPE_BGM || type == TAP_PORT_TYPE_AUDIO3D;
@@ -164,6 +172,79 @@ static inline void tap_push(tap_source_t *s, const void *ptr) {
   atomic_flag_clear(&s->busy);
 }
 
+/* Microphone setting: 0 off, 1 automatic, otherwise a fixed gain in percent. */
+#define TAP_MIC_AUTO 1
+#define TAP_MIC_MAX_PERCENT 1600
+
+/* Automatic gain: brings speech to about -18 LUFS, whatever the headset.
+ * Levels are mean squares of 16-bit samples; the rates assume 16 ms blocks. */
+#define TAP_AGC_TARGET 9.6e6f /* -20.5 dBFS in mono, which plays in both channels */
+#define TAP_AGC_QUIETEST 1100.0f /* -60 dBFS: nothing below this counts as speech */
+#define TAP_AGC_MIN_GAIN 0.25f
+#define TAP_AGC_MAX_GAIN 16.0f
+
+typedef struct {
+  float gain;   /* chosen from the speech level; starts at 4 */
+  float speech; /* smoothed level while someone speaks, 0 before the first word */
+  float floor;  /* background noise */
+  float peak;   /* loudest recent speech, so that quieter sounds in the room are left alone */
+  float used;   /* gain at the end of the previous block */
+} tap_agc_t;
+
+/* Leaves quiet samples alone and bends loud ones so that they stay below -1 dBFS. */
+static inline int16_t tap_soft_limit(float v) {
+  const float knee = 16384.0f, room = 29204.0f - 16384.0f;
+  float a = v < 0 ? -v : v;
+  if (a > knee) {
+    float over = a - knee;
+    a = knee + room * over / (over + room);
+  }
+  return (int16_t)(v < 0 ? -a : a);
+}
+
+static inline void tap_agc_adapt(tap_agc_t *s, const int16_t *pcm, uint32_t samples) {
+  float mean = 0, level = 0;
+  if (s->gain <= 0) s->gain = 4.0f;
+  for (uint32_t i = 0; i < samples; i++) mean += pcm[i];
+  mean /= (float)samples;
+  for (uint32_t i = 0; i < samples; i++) level += (pcm[i] - mean) * (pcm[i] - mean);
+  level /= (float)samples;
+
+  s->floor = level < s->floor || s->floor <= 0 ? level + 1.0f : s->floor * 1.0037f; /* 1 dB/s */
+  s->peak *= 0.9985f; /* 0.4 dB/s */
+  if (level > TAP_AGC_QUIETEST && level > s->floor * 8.0f && level * 32.0f > s->peak) {
+    if (level > s->peak) s->peak = level;
+    s->speech += (level - s->speech) * (s->speech > 0 ? 0.03f : 1.0f);
+    float out = s->speech * s->gain * s->gain;
+    if (out < TAP_AGC_TARGET * 0.9f) s->gain *= 1.011f;      /* up 6 dB/s */
+    else if (out > TAP_AGC_TARGET * 1.1f) s->gain *= 0.978f; /* down 12 dB/s */
+    if (s->gain < TAP_AGC_MIN_GAIN) s->gain = TAP_AGC_MIN_GAIN;
+    if (s->gain > TAP_AGC_MAX_GAIN) s->gain = TAP_AGC_MAX_GAIN;
+  }
+}
+
+static inline void tap_mic_gain(tap_agc_t *s, int16_t *pcm, uint32_t samples, int setting) {
+  if (samples == 0) return;
+  if (setting == TAP_MIC_AUTO) tap_agc_adapt(s, pcm, samples);
+  float to = setting == TAP_MIC_AUTO ? s->gain : (float)setting / 100.0f;
+  float step = (to - s->used) / (float)samples;
+  for (uint32_t i = 0; i < samples; i++) pcm[i] = tap_soft_limit((float)pcm[i] * (s->used += step));
+  s->used = to;
+}
+
+/* Triples 16 kHz mono to 48 kHz. prev carries the last sample between buffers. */
+static inline void tap_upsample3(const int16_t *in, uint32_t frames, int16_t *out, int16_t *prev) {
+  int32_t p = *prev;
+  for (uint32_t i = 0; i < frames; i++) {
+    int32_t s = in[i];
+    out[i * 3u] = (int16_t)(p + (s - p) / 3);
+    out[i * 3u + 1u] = (int16_t)(p + (s - p) * 2 / 3);
+    out[i * 3u + 2u] = (int16_t)s;
+    p = s;
+  }
+  *prev = (int16_t)p;
+}
+
 /* Sums the ports into at most TAP_MIX_FRAMES stereo frames. Returns 0 while a
  * port that has been delivering still owes its next buffer. */
 static inline uint32_t tap_mix(tap_mixer_t *m, int16_t *out) {
@@ -187,16 +268,23 @@ static inline uint32_t tap_mix(tap_mixer_t *m, int16_t *out) {
   if (!most || (owed && most < TAP_STALL_FRAMES)) return 0;
 
   for (uint32_t k = 0; k < frames; k++) {
-    int32_t l = 0, r = 0;
+    int32_t l = 0, r = 0, mic = 0;
     for (int i = 0; i < TAP_SOURCES; i++) {
       if (!avail[i]) continue;
       tap_source_t *s = &m->src[i];
       uint32_t at = (atomic_load_explicit(&s->tail, memory_order_relaxed) + k) % TAP_FIFO_FRAMES;
+      if (m->mic && s->handle == m->mic) {
+        mic += s->pcm[at * 2u]; /* mono: both channels are the same */
+        continue;
+      }
       l += s->pcm[at * 2u];
       r += s->pcm[at * 2u + 1u];
     }
-    out[k * 2u] = tap_clamp_s16(l);
-    out[k * 2u + 1u] = tap_clamp_s16(r);
+    tap_peak(&m->peak[0], l);
+    tap_peak(&m->peak[1], r);
+    tap_peak(&m->peak[2], mic);
+    out[k * 2u] = tap_clamp_s16(l + mic);
+    out[k * 2u + 1u] = tap_clamp_s16(r + mic);
   }
   for (int i = 0; i < TAP_SOURCES; i++) {
     tap_source_t *s = &m->src[i];

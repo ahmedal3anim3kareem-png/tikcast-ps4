@@ -19,6 +19,9 @@
 
 #define ORBISCAST_STATE_PATH "/data/GoldHEN/orbiscast_streaming"
 #define ORBISCAST_PLUGIN_LOG "/data/GoldHEN/orbiscast_plugin.log"
+#define ORBISCAST_MIC_PATH "/data/GoldHEN/orbiscast_mic"
+#define MIC_HANDLE 0x7fffffff /* mixer key; the system never returns it */
+#define MIC_FRAMES 256u /* 16 ms: sceAudioInOpen only takes 16 kHz */
 #define ORBISCAST_TRIGGER_OVERLAY "/data/GoldHEN/orbiscast_trigger_overlay"
 #define ORBISCAST_TRIGGER_TOGGLE "/data/GoldHEN/orbiscast_trigger_toggle"
 #define ORBISCAST_TRIGGER_CLOSE "/data/GoldHEN/orbiscast_trigger_close"
@@ -54,6 +57,9 @@ typedef int32_t (*audio_open_fn)(int32_t, int32_t, int32_t, uint32_t, uint32_t, 
 typedef int32_t (*audio_close_fn)(int32_t);
 typedef int32_t (*audio_out_fn)(int32_t, const void *);
 typedef int32_t (*audio_outs_fn)(OrbisAudioOutOutputParam *, uint32_t);
+typedef int32_t (*mic_open_fn)(int32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+typedef int32_t (*mic_input_fn)(int32_t, void *);
+typedef int32_t (*mic_handle_fn)(int32_t);
 typedef int32_t (*pad_read_state_fn)(int32_t, OrbisPadData *);
 typedef int32_t (*pad_read_fn)(int32_t, OrbisPadData *, int32_t);
 
@@ -482,13 +488,99 @@ static void handle_open_overlay(void) {
   __atomic_store_n(&g_action, ACTION_NONE, __ATOMIC_RELEASE);
 }
 
-static int check_daemon_streaming(void) {
-  int fd = sceKernelOpen(ORBISCAST_STATE_PATH, 0, 0);
+static int marker_exists(const char *path) {
+  int fd = sceKernelOpen(path, 0, 0);
   if (fd >= 0) {
     sceKernelClose(fd);
     return 1;
   }
   return 0;
+}
+
+static _Atomic int g_mic_wanted; /* the setting, see TAP_MIC_AUTO */
+static _Atomic int g_mic_running;
+
+/* Reads the microphone while the broadcast is on and the user has turned it on. */
+static void *mic_worker(void *arg) {
+  (void)arg;
+  mic_open_fn p_open = NULL;
+  mic_input_fn p_input = NULL;
+  mic_handle_fn p_close = NULL, p_silent = NULL;
+  int32_t (*p_get_user)(int32_t *) = NULL;
+  int32_t user = 0, h = -1;
+
+  (void)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_AUDIOIN);
+  (void)find_loaded_symbol("sceAudioInOpen", (void **)&p_open);
+  (void)find_loaded_symbol("sceAudioInInput", (void **)&p_input);
+  (void)find_loaded_symbol("sceAudioInClose", (void **)&p_close);
+  (void)find_loaded_symbol("sceAudioInGetSilentState", (void **)&p_silent);
+  (void)find_loaded_symbol("sceUserServiceGetInitialUser", (void **)&p_get_user);
+  int32_t user_rc = p_get_user ? p_get_user(&user) : -1;
+  if (p_open && p_input && p_close && user_rc == 0) {
+    h = p_open(user, 0, 0, MIC_FRAMES, 16000u, 0);
+  }
+  int slot = -1;
+  if (h > 0 && tap_register(&g_mixer, MIC_HANDLE, MIC_FRAMES * 3u, 0)) {
+    slot = tap_find(&g_mixer, MIC_HANDLE);
+  }
+  oc_plugin_log("mic: open h=0x%08x symbols=%d/%d/%d user=0x%08x\n", (unsigned)h,
+                p_open != NULL, p_input != NULL, p_close != NULL, (unsigned)user_rc);
+
+  static int16_t in[MIC_FRAMES], up[MIC_FRAMES * 3u];
+  tap_agc_t agc = {0};
+  int16_t prev = 0;
+  int32_t silent = -1;
+  uint32_t n = 0;
+  int setting = 0, wanted;
+  while (slot >= 0 && (wanted = g_mic_wanted) != 0) {
+    setting = wanted;
+    uint64_t before = sceKernelGetProcessTime();
+    int32_t rc = p_input(h, in);
+    if (rc < 0) {
+      oc_plugin_log("mic: input failed rc=0x%08x\n", (unsigned)rc);
+      break;
+    }
+    tap_mic_gain(&agc, in, MIC_FRAMES, setting);
+    tap_upsample3(in, MIC_FRAMES, up, &prev);
+    tap_push(&g_mixer.src[slot], up);
+    if (p_silent && (n++ & 63u) == 0) {
+      int32_t now = p_silent(h);
+      if (now != silent) oc_plugin_log("mic: silent=0x%x\n", (unsigned)now);
+      silent = now;
+    }
+    /* The call paces itself; do not spin if this firmware returns at once. */
+    if (sceKernelGetProcessTime() - before < 500u) sceKernelUsleep(16000);
+  }
+  tap_unregister(&g_mixer, slot, MIC_HANDLE);
+  if (h > 0) p_close(h);
+  oc_plugin_log("mic: closed setting=%d speech=%u floor=%u gain=%u%%\n", setting, (unsigned)agc.speech, (unsigned)agc.floor,
+                (unsigned)(agc.used * 100.0f));
+  /* After a failure, wait for the next change instead of retrying in a loop. */
+  while (g_mic_wanted) sceKernelUsleep(200000);
+  g_mic_running = 0;
+  return NULL;
+}
+
+static int read_mic_volume(void) {
+  char text[8] = {0};
+  int fd = sceKernelOpen(ORBISCAST_MIC_PATH, 0, 0);
+  if (fd < 0) return 0;
+  (void)sceKernelRead(fd, text, sizeof(text) - 1u);
+  sceKernelClose(fd);
+  int percent = atoi(text);
+  return percent < 0 || percent > TAP_MIC_MAX_PERCENT ? 0 : percent;
+}
+
+static void update_mic(void) {
+  g_mic_wanted = g_streaming ? read_mic_volume() : 0;
+  if (!g_mic_wanted || g_mic_running) return;
+  OrbisPthread thread;
+  g_mic_running = 1;
+  if (scePthreadCreate(&thread, NULL, mic_worker, NULL, "oc_mic") != 0) {
+    g_mic_running = 0;
+    return;
+  }
+  (void)scePthreadDetach(thread);
 }
 
 static void log_audio_state(uint32_t *next_open, uint64_t streaming_since, int *logged_no_pcm, int32_t *logged_unseen) {
@@ -537,6 +629,10 @@ static void *udp_worker(void *arg) {
   int logged_no_pcm = 0;
   int32_t logged_unseen = 0;
   static int16_t mix[TAP_MIX_FRAMES * 2u];
+  struct sockaddr_in_orbis levels_dst = dst;
+  levels_dst.sin_port = __builtin_bswap16((uint16_t)(ORBISCAST_UDP_PORT + 1));
+  uint32_t metered = 0;
+  g_mixer.mic = MIC_HANDLE;
   while (g_running) {
     int act = __atomic_exchange_n(&g_action, ACTION_NONE, __ATOMIC_ACQ_REL);
     if (act == ACTION_OVERLAY) {
@@ -546,7 +642,7 @@ static void *udp_worker(void *arg) {
     }
 
     if ((tick++ & 63u) == 0) {
-      int streaming = check_daemon_streaming();
+      int streaming = marker_exists(ORBISCAST_STATE_PATH);
       if (streaming != g_streaming) {
         g_streaming = streaming;
         g_logged_audio_tap = 0;
@@ -560,6 +656,7 @@ static void *udp_worker(void *arg) {
         }
         oc_plugin_log("audio: streaming=%d\n", streaming);
       }
+      update_mic();
       log_audio_state(&next_open, streaming_since, &logged_no_pcm, &logged_unseen);
       if (sceKernelUnlink(ORBISCAST_TRIGGER_OVERLAY) == 0) {
         oc_plugin_log("trigger: remote overlay\n");
@@ -590,6 +687,12 @@ static void *udp_worker(void *arg) {
         if (!g_logged_audio_tap && sr == len) {
           g_logged_audio_tap = 1;
           oc_plugin_log("audio: first UDP PCM packet sent len=%d rc=%d\n", len, sr);
+        }
+        metered += frames;
+        if (metered >= 2400u) { /* levels for Web Studio, 20 times a second */
+          (void)p_net_sendto(sock, g_mixer.peak, sizeof(g_mixer.peak), 0, &levels_dst, sizeof(levels_dst));
+          memset(g_mixer.peak, 0, sizeof(g_mixer.peak));
+          metered = 0;
         }
       }
       sent_any = 1;

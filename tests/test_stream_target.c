@@ -446,6 +446,63 @@ static void test_tap_ports(void)
     assert(tap_find(&m, 1) == slot);
 }
 
+static void test_tap_mic_upsample(void)
+{
+    const int16_t first[2] = {3000, 6000}, second[1] = {-6000};
+    int16_t out[6], prev = 0;
+    tap_upsample3(first, 2, out, &prev);
+    assert(out[0] == 1000 && out[1] == 2000 && out[2] == 3000);
+    assert(out[3] == 4000 && out[5] == 6000 && prev == 6000);
+    tap_upsample3(second, 1, out, &prev); /* continues from the last buffer */
+    assert(out[0] == 2000 && out[1] == -2000 && out[2] == -6000);
+}
+
+/* Half a second of a 200 Hz square wave, then half a second of quiet noise, for 20 s. */
+static float agc_speech_level(int amplitude, int setting, int *peak, tap_agc_t *s)
+{
+    float sum = 0;
+    int blocks = 0;
+    *peak = 0;
+    memset(s, 0, sizeof(*s));
+    for (int b = 0; b < 1250; b++) {
+        int16_t pcm[256];
+        int speaking = (b / 31) % 2 == 0;
+        for (int i = 0; i < 256; i++) {
+            int sign = ((b * 256 + i) / 40) % 2 ? 1 : -1;
+            pcm[i] = (int16_t)(sign * (speaking ? amplitude : 5));
+        }
+        tap_mic_gain(s, pcm, 256, setting);
+        if (b < 625 || !speaking) continue;
+        for (int i = 0; i < 256; i++) {
+            int a = pcm[i] < 0 ? -pcm[i] : pcm[i];
+            if (a > *peak) *peak = a;
+            sum += (float)a * (float)a / 256.0f;
+        }
+        blocks++;
+    }
+    return sum / (float)blocks;
+}
+
+static void test_tap_agc(void)
+{
+    tap_agc_t s;
+    int peak;
+    const int amplitudes[] = {300, 1000, 3000, 10000};
+    for (int i = 0; i < 4; i++) { /* quiet and loud headsets end up within 1.5 dB of the target */
+        float level = agc_speech_level(amplitudes[i], TAP_MIC_AUTO, &peak, &s);
+        assert(level > TAP_AGC_TARGET * 0.7f && level < TAP_AGC_TARGET * 1.4f);
+    }
+    /* A fixed gain only follows the setting: +6 dB doubles both a quiet and a loud voice. */
+    (void)agc_speech_level(300, 200, &peak, &s);
+    assert(peak == 600);
+    (void)agc_speech_level(3000, 200, &peak, &s);
+    assert(peak == 6000);
+    (void)agc_speech_level(32767, 1600, &peak, &s);
+    assert(peak < 29204); /* never clips */
+    (void)agc_speech_level(5, TAP_MIC_AUTO, &peak, &s); /* only room noise: the gain stays put */
+    assert(s.gain == 4.0f && s.speech == 0);
+}
+
 static void test_tap_mix_sums_ports(void)
 {
     static tap_mixer_t m;
@@ -458,6 +515,9 @@ static void test_tap_mix_sums_ports(void)
     tap_fill(a, 256, 1000);
     tap_push(&m.src[0], a);
     assert(tap_mix(&m, out) == 256 && out[0] == 1000);
+    assert(m.peak[0] == 1000 && m.peak[1] == 1000 && m.peak[2] == 0);
+    memset(m.peak, 0, sizeof(m.peak));
+    m.mic = 1; /* the same port as a microphone is metered apart from the game */
 
     tap_fill(b, 512, 30000);
     tap_push(&m.src[1], b);
@@ -469,6 +529,7 @@ static void test_tap_mix_sums_ports(void)
     tap_push(&m.src[0], a);
     assert(tap_mix(&m, out) == 256 && out[0] == 32767);
     assert(tap_mix(&m, out) == 0);
+    assert(m.peak[0] == 30000 && m.peak[2] == 5000);
 }
 
 /* Two ports at different grains must produce one stream at the real-time rate,
@@ -578,6 +639,8 @@ static void test_hook_jump(void)
 int main(void)
 {
     test_tap_ports();
+    test_tap_mic_upsample();
+    test_tap_agc();
     test_tap_mix_sums_ports();
     test_tap_mix_keeps_rate();
     test_tap_mix_stalled_port();

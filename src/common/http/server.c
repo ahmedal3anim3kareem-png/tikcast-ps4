@@ -1022,9 +1022,15 @@ static void *client_thread(void *arg) {
   else if (!strcmp(method, "GET") && !strcmp(path, "/config.json")) configuration(fd);
   else if (!strcmp(method, "GET") && !strcmp(path, "/status.json")) status(fd);
   else if (!strcmp(method, "GET") && !strcmp(path, "/rtmp/status")) {
-    char j[512];
+    char j[640];
     size_t jn = ps4_rtmp_bridge_status_json(j, sizeof(j));
     reply(fd, "application/json", j, jn);
+  } else if (!strcmp(method, "GET") && !strcmp(path, "/audio/levels")) {
+    char j[64];
+    uint16_t v[3];
+    int jn = orbiscast_audio_levels(v) ? snprintf(j, sizeof(j), "{\"peaks\":[%u,%u,%u]}", v[0], v[1], v[2])
+                                       : snprintf(j, sizeof(j), "{\"peaks\":null}");
+    reply(fd, "application/json", j, (size_t)jn);
   } else if (!strcmp(method, "GET") && (!strcmp(path, "/overlay") || !strncmp(path, "/overlay?", 9))) {
     int afd = open("/data/GoldHEN/orbiscast_overlay_alive", O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (afd >= 0) {
@@ -1111,6 +1117,13 @@ static void *client_thread(void *arg) {
     }
     if (rc == 0) reply(fd, "application/json", "{\"ok\":true}", 11);
     else reply(fd, "application/json", "{\"ok\":false}", 12);
+#ifdef PBS_PS4
+  } else if (!strcmp(method, "POST") && !strncmp(path, "/mic?volume=", 12)) {
+    char *end = NULL;
+    long volume = strtol(path + 12, &end, 10);
+    if (end != path + 12 && !*end && volume >= 0 && volume <= 1600 && ps4_rtmp_bridge_set_mic((int)volume) == 0) reply(fd, "application/json", "{\"ok\":true}", 11);
+    else reply(fd, "application/json", "{\"ok\":false}", 12);
+#endif
   } else if (!strcmp(method, "POST") && (!strcmp(path, "/rtmp/start") || !strncmp(path, "/rtmp/start?url=", 16))) {
     char decoded[1024] = {0};
     int body_err = 0;

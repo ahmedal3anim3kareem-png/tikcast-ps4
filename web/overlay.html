@@ -99,6 +99,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
       return r.json().catch(function(){ return {ok:false}; }).then(function(j){ return r.ok ? j : {ok:false, error:j.error, message:j.message}; });
     }).catch(function(){ return {ok:false}; });
   }
+  var MIC = {0:'Off', 1:'Auto', 100:'0 dB', 200:'+6 dB', 400:'+12 dB', 800:'+18 dB', 1600:'+24 dB'};
+  function micText(v){ return MIC[v] || 'Custom'; }
+  function switchMic(dir){
+    var list = Object.keys(MIC).map(Number), i = Math.max(0, list.indexOf(status.mic)), v = list[(i + dir + list.length) % list.length];
+    return post('/mic?volume=' + v).then(function(j){ if(j.ok) status.mic = v; note(j.ok ? (v ? 'Microphone set to ' + MIC[v] + '.' : 'Microphone off.') : 'Couldn\'t change the microphone. Try again.'); });
+  }
   function startError(j){
     if(j && j.error === 'standby') return 'Paused while Remote Play is connected.';
     if(j && j.error === 'changing') return 'Capture quality is updating. Try again in a moment.';
@@ -192,6 +198,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:#08090A;color:#F7F8F8;
         run: function(){ return (s.active ? post('/rtmp/stop') : post('/rtmp/start')).then(function(j){ if(!s.active && !j.ok) note(startError(j)); }); } },
       { l:'Destination', s: destText, v: status.audio_sent ? 'Game audio on' : '' }
     ];
+    if(s.mic !== undefined){
+      out.push({
+        l:'Microphone', s:'Adds your headset microphone to the broadcast', v: micText(s.mic), arrows:true,
+        run: function(dir){ return switchMic(dir || 1); }
+      });
+    }
     if(tw){
       out.push({
         l:'Title', s:'Shown on your Twitch channel', input:'text', value:settings.title || '', placeholder:'Stream title',

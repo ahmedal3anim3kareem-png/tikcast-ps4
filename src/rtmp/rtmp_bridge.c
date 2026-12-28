@@ -4,6 +4,7 @@
 #include "rtmp_client.h"
 
 #include <arpa/inet.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <pthread.h>
@@ -23,6 +24,9 @@
 #define ORBISCAST_CFG ORBISCAST_DIR "/rtmp.cfg"
 #define ORBISCAST_STATE ORBISCAST_DIR "/streaming"
 #define ORBISCAST_PLUGIN_STATE "/data/GoldHEN/orbiscast_streaming"
+#ifndef ORBISCAST_PLUGIN_MIC
+#define ORBISCAST_PLUGIN_MIC "/data/GoldHEN/orbiscast_mic"
+#endif
 
 #ifdef ORBISCAST_PS4_NOTIFY
 typedef struct {
@@ -313,6 +317,31 @@ static void write_marker_file(const char *path, int on, mode_t mode) {
   } else {
     unlink(path);
   }
+}
+
+#ifdef PBS_PS4
+static int read_mic(void) {
+  int percent = 0;
+  FILE *f = fopen(ORBISCAST_PLUGIN_MIC, "r");
+  if (!f) return 0;
+  if (fscanf(f, "%d", &percent) != 1 || percent < 0 || percent > 1600) percent = 0;
+  fclose(f);
+  return percent;
+}
+#endif
+
+int ps4_rtmp_bridge_set_mic(int percent) {
+  if (percent < 0 || percent > 1600) return -1;
+  if (percent == 0) return unlink(ORBISCAST_PLUGIN_MIC) == 0 || errno == ENOENT ? 0 : -1;
+  /* Renamed into place: the plugin may read it at any moment. */
+  const char *tmp = ORBISCAST_PLUGIN_MIC ".tmp";
+  FILE *f = fopen(tmp, "w");
+  if (!f) return -1;
+  int ok = fprintf(f, "%d\n", percent) > 0;
+  if (fclose(f) != 0) ok = 0;
+  if (ok && chmod(tmp, 0644) == 0 && rename(tmp, ORBISCAST_PLUGIN_MIC) == 0) return 0;
+  unlink(tmp);
+  return -1;
 }
 
 static void write_state_marker(int on) {
@@ -922,13 +951,21 @@ size_t ps4_rtmp_bridge_status_json(char *out, size_t cap) {
       live_service = infer_live_service(parsed.host);
     }
   }
+  /* Only the PS4 plugin can add the microphone; without this field the setting stays hidden. */
+#ifdef PBS_PS4
+  char mic[16];
+  snprintf(mic, sizeof(mic), "\"mic\":%d,", read_mic());
+#else
+  const char *mic = "";
+#endif
   int n = snprintf(out,
                    cap,
-                   "{\"active\":%s,\"connected\":%s,\"configured\":%s,\"standby\":%s,"
+                   "{%s\"active\":%s,\"connected\":%s,\"configured\":%s,\"standby\":%s,"
                    "\"version\":\"%s\",\"lan_ip\":\"%s\",\"live_host\":\"%s\",\"live_service\":\"%s\","
                    "\"uptime_s\":%llu,\"kbps\":%llu,\"target_kbps\":%d,\"reconnects\":%u,"
                    "\"frames_sent\":%llu,\"audio_sent\":%llu,"
                    "\"frames_dropped\":%llu,\"bytes_sent\":%llu,\"last_error\":%d}",
+                   mic,
                    bridge.active ? "true" : "false",
                    bridge.connected ? "true" : "false",
                    bridge.saved_url[0] != '\0' ? "true" : "false",
