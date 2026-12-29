@@ -1444,6 +1444,44 @@ int main(void) {
               snprintf(toast, sizeof(toast), ok ? "Signed out of %s." : "Couldn't sign out of %s. Try again.", service);
               toast_until = now + 4500;
               poller.wake_now = 1;
+            } else if (cur->action_id == ACT_KEY_TIKTOK) {
+              char server[512] = "";
+              char key[512] = "";
+              if (oc_ime_prompt(user_id, "TikTok Server URL (or full rtmp URL)", "rtmp://push-rtmp-...tiktokcdn.com/game", 0, server, sizeof(server), ram_fb) == 1 && server[0]) {
+                char *s = server;
+                while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+                size_t slen = strlen(s);
+                while (slen > 0 && (s[slen - 1] == ' ' || s[slen - 1] == '\t' || s[slen - 1] == '\r' || s[slen - 1] == '\n' || s[slen - 1] == '/')) s[--slen] = '\0';
+
+                /* Detect if user pasted a full rtmp(s)://host/app/stream_key URL in step 1 */
+                const char *after_scheme = NULL;
+                if (strncmp(s, "rtmp://", 7) == 0) after_scheme = s + 7;
+                else if (strncmp(s, "rtmps://", 8) == 0) after_scheme = s + 8;
+                const char *slash1 = after_scheme ? strchr(after_scheme, '/') : NULL;
+                const char *slash2 = slash1 ? strchr(slash1 + 1, '/') : NULL;
+
+                char full[1280];
+                if (slash2 && slash2[1] != '\0') {
+                  snprintf(full, sizeof(full), "%s", s);
+                  save_manual_dest((uint16_t)daemon_port, &poller, "TikTok LIVE", full, toast, sizeof(toast));
+                  toast_until = now + 4500;
+                } else if (!after_scheme) {
+                  snprintf(toast, sizeof(toast), "Server URL must start with rtmp:// or rtmps://");
+                  toast_until = now + 4500;
+                } else if (oc_ime_prompt(user_id, "TikTok Stream Key", "stream-...", 1, key, sizeof(key), ram_fb) == 1 && key[0]) {
+                  char *k = key;
+                  while (*k == ' ' || *k == '\t' || *k == '\r' || *k == '\n' || *k == '/') k++;
+                  size_t klen = strlen(k);
+                  while (klen > 0 && (k[klen - 1] == ' ' || k[klen - 1] == '\t' || k[klen - 1] == '\r' || k[klen - 1] == '\n')) k[--klen] = '\0';
+                  if (strncmp(k, "rtmp://", 7) == 0 || strncmp(k, "rtmps://", 8) == 0) {
+                    snprintf(full, sizeof(full), "%s", k);
+                  } else {
+                    snprintf(full, sizeof(full), "%s/%s", s, k);
+                  }
+                  save_manual_dest((uint16_t)daemon_port, &poller, "TikTok LIVE", full, toast, sizeof(toast));
+                  toast_until = now + 4500;
+                }
+              }
             } else if (cur->action_id == ACT_KEY_FACEBOOK || cur->action_id == ACT_KEY_RESTREAM ||
                        cur->action_id == ACT_KEY_BILIBILI || cur->action_id == ACT_KEY_CUSTOM ||
                        cur->action_id == ACT_KEY_TWITCH || cur->action_id == ACT_KEY_YOUTUBE) {
@@ -1458,7 +1496,7 @@ int main(void) {
               else if (cur->action_id == ACT_KEY_TWITCH) { t = "Twitch stream key"; ph = "Twitch stream key"; }
               else { t = "YouTube stream key"; ph = "YouTube stream key"; }
               if (oc_ime_prompt(user_id, t, ph, is_pw, val, sizeof(val), ram_fb) == 1 && val[0]) {
-                char full[1024];
+                char full[1280];
                 int has_scheme = (strncmp(val, "rtmp://", 7) == 0 || strncmp(val, "rtmps://", 8) == 0);
                 if (cur->action_id == ACT_KEY_FACEBOOK) {
                   if (has_scheme) snprintf(full, sizeof(full), "%s", val);

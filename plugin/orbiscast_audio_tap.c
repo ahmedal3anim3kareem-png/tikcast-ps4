@@ -214,7 +214,7 @@ static int title_should_hook(void) {
   }
   snprintf(g_title_id, sizeof(g_title_id), "%.31s", t);
   /* Strictly require 4 uppercase letters + 5 digits (e.g. CUSA12345, WILI00001),
-   * excluding PS4 system apps (NPXS*) and OrbisCast itself (ORBC00001). */
+   * excluding PS4 system apps (NPXS*) and the streamer launchers (ORBC00001, TKCT00001). */
   if (strlen(t) != 9) {
     return 0;
   }
@@ -224,7 +224,7 @@ static int title_should_hook(void) {
   for (int i = 4; i < 9; i++) {
     if (t[i] < '0' || t[i] > '9') return 0;
   }
-  if (strncmp(t, "NPXS", 4) == 0 || strcmp(t, "ORBC00001") == 0) {
+  if (strncmp(t, "NPXS", 4) == 0 || strcmp(t, "ORBC00001") == 0 || strcmp(t, "TKCT00001") == 0) {
     return 0;
   }
   return 1;

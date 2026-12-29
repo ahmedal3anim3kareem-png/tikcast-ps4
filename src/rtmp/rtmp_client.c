@@ -71,6 +71,9 @@ int ps4_rtmp_parse_url(const char *url, ps4_rtmp_url_t *out) {
   if (!url || !out) {
     return -1;
   }
+  while (*url == ' ' || *url == '\t' || *url == '\r' || *url == '\n') {
+    url++;
+  }
   int use_tls = 0;
   const char *p = NULL;
   if (strncmp(url, "rtmp://", 7) == 0) {
@@ -130,10 +133,19 @@ int ps4_rtmp_parse_url(const char *url, ps4_rtmp_url_t *out) {
 
   const char *key_start = slash2 + 1;
   size_t key_len = strlen(key_start);
+  while (key_len > 0) {
+    char c = key_start[key_len - 1];
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+      key_len--;
+    } else {
+      break;
+    }
+  }
   if (key_len == 0 || key_len >= sizeof(out->stream_key)) {
     return -1;
   }
-  memcpy(out->stream_key, key_start, key_len + 1);
+  memcpy(out->stream_key, key_start, key_len);
+  out->stream_key[key_len] = '\0';
   return 0;
 }
 

@@ -64,13 +64,14 @@ enum {
   ACT_KEY_RESTREAM = 12,
   ACT_SIGNOUT_YOUTUBE = 15,
   ACT_SWITCH_MIC = 16,
+  ACT_KEY_TIKTOK = 17,
   ACT_STAR = 14, /* focusing the row swaps the QR card to the repository */
 };
 
 #define OC_REPO_URL "https://github.com/thedavidweng/orbiscast" /* the QR encoder takes at most 42 bytes */
 
 #define OC_CAT_COUNT 6
-#define OC_MAX_ROWS 10
+#define OC_MAX_ROWS 12
 #define OC_MAX_OPTIONS 8
 
 static const char *const k_oc_cats[OC_CAT_COUNT] = {
@@ -255,6 +256,15 @@ static int oc_build_rows(int cat, uint16_t port, const oc_state_t *st, oc_row_t 
     rows[n].action_id = ACT_NONE;
     n++;
   } else if (cat == 1) { /* Destination */
+    int tt_sel = (strcmp(st->dest, "TikTok LIVE") == 0);
+    snprintf(rows[n].title, sizeof(rows[n].title), "TikTok LIVE");
+    snprintf(rows[n].sub, sizeof(rows[n].sub),
+             tt_sel ? "Selected \xc2\xb7 Server URL & key saved on console" : "Enter TikTok Server URL and Stream Key");
+    snprintf(rows[n].val, sizeof(rows[n].val), "%s", tt_sel ? "Selected" : "Recommended");
+    rows[n].disabled = 0;
+    rows[n].action_id = ACT_KEY_TIKTOK;
+    n++;
+
     if (has_tw) {
       snprintf(rows[n].title, sizeof(rows[n].title), "Twitch \xc2\xb7 @%s", st->twitch_login);
       snprintf(rows[n].sub, sizeof(rows[n].sub), tw_on ? "Signed in \xc2\xb7 key synced to console" : "Signed in \xc2\xb7 select to stream here");
@@ -498,7 +508,7 @@ static void oc_render_frame(uint32_t *fb, const uint32_t *bg, const xmb_fonts_t 
 
   /* 2. Top bar: left=96, right=1824, top=64 */
   xmb_draw_brand_logo(fb, 96.0f, 64.0f, 40.0f);
-  xmb_draw_text(fb, ft, XMB_FONT_SB_28, 156.0f, 67.0f, xmb_argb(255, 247, 248, 248), "OrbisCast", 0.0f);
+  xmb_draw_text(fb, ft, XMB_FONT_SB_28, 156.0f, 67.0f, xmb_argb(255, 247, 248, 248), "TikCast PS4", 0.0f);
 
   char hint[128];
   if (st->lan_ip[0])

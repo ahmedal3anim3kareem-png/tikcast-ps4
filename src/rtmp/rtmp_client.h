@@ -7,14 +7,14 @@
 #include <stdint.h>
 
 #define PS4_RTMP_CHUNK_SIZE 4096
-#define PS4_RTMP_MAX_URL 1024
+#define PS4_RTMP_MAX_URL 1280
 
 typedef struct {
   int use_tls;
   char host[256];
   uint16_t port;
   char app[128];
-  char stream_key[512];
+  char stream_key[768];
 } ps4_rtmp_url_t;
 
 typedef struct {

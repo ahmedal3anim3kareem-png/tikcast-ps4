@@ -844,6 +844,9 @@ static const char *infer_live_service(const char *host) {
   if (!host || !host[0]) {
     return "";
   }
+  if (strstr(host, "tiktokcdn") || strstr(host, "tiktok.com") || strstr(host, "tiktokv.com")) {
+    return "TikTok LIVE";
+  }
   if (strstr(host, "twitch.tv") || strstr(host, "live-video.net")) {
     return "Twitch";
   }

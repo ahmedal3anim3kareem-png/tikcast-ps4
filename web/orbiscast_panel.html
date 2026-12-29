@@ -4,7 +4,15 @@ body{background:var(--oc-bg)!important;color:var(--oc-text)!important;font-famil
 body>header,body>main>.foot,body>main>h2,.banner{display:none!important}
 body>main{display:none!important}
 #oc,#oc *{box-sizing:border-box}
-#oc{min-height:100vh;font-size:14px;line-height:1.5}
+#oc{min-height:100vh;font-size:14px;line-height:1.5;direction:rtl;text-align:right}
+#oc input[type=text],#oc input[type=password],#oc .code,#oc kbd,#oc .stat b,#oc .ticks{direction:ltr;text-align:left}
+#oc .preset-row{display:flex;flex-wrap:wrap;gap:8px}
+#oc .preset-btn{height:34px;padding:0 12px;border-radius:999px;border:1px solid var(--oc-line2);background:var(--oc-raised);color:var(--oc-soft);font-size:12px;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease}
+#oc .preset-btn:hover:not(:disabled){background:#26282e;border-color:rgba(254,44,85,.55);color:#fff}
+#oc .preset-btn:disabled{opacity:.45;cursor:default}
+#oc .tiktok-tip{padding:10px 12px;border-radius:10px;border:1px solid rgba(254,44,85,.28);background:rgba(254,44,85,.08);color:#FFD1DA;font-size:12.5px;line-height:1.6}
+#oc .tiktok-tip a{color:#25F4EE;font-weight:600}
+#oc .seg button[data-dest=TikTok][aria-pressed=true]{background:linear-gradient(135deg,#FE2C55,#E01E4A);border-color:#FE2C55;color:#fff}
 #oc button,#oc input,#oc select{font:inherit;color:inherit}
 #oc a{color:var(--oc-soft)}#oc a:hover{color:#fff}
 #oc :focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -84,7 +92,7 @@ body>main{display:none!important}
 #oc .storage-settings p{color:var(--oc-muted)}
 #oc .chat{height:260px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
 #oc .chat b{color:var(--oc-soft);font-weight:600}
-#oc .chat:empty:before{content:"No messages yet";color:var(--oc-faint)}
+#oc .chat:empty:before{content:"لا توجد رسائل بعد";color:var(--oc-faint)}
 #oc kbd{display:inline-block;padding:2px 7px;border-radius:6px;border:1px solid var(--oc-line2);background:var(--oc-raised);font-family:inherit;font-size:12px;line-height:1.5;color:var(--oc-soft);white-space:nowrap}
 #oc .avatar{width:36px;height:36px;flex:none;border-radius:10px;background:var(--oc-raised);border:1px solid var(--oc-line2);display:flex;align-items:center;justify-content:center;font-weight:600}
 #oc .code{font-size:26px;font-weight:600;letter-spacing:.12em;font-variant-numeric:tabular-nums}
@@ -107,13 +115,13 @@ body>main{display:none!important}
   <div class="top">
     <div class="brand">
       <svg aria-hidden="true" width="26" height="26" viewBox="0 0 256 256"><defs><mask id="ocm-c" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 0 108 0" stroke="#000" stroke-width="34" stroke-linecap="round" fill="none"/></mask><mask id="ocm-b" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><rect width="256" height="256" fill="#fff"/><circle cx="128" cy="128" r="57" fill="#000"/></mask></defs><circle cx="128" cy="128" r="46" fill="#F7F8F8" mask="url(#ocm-c)"/><g mask="url(#ocm-b)"><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 1 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></g><path transform="translate(128 128) rotate(-24)" d="M-108 0 A108 38 0 0 0 108 0" fill="none" stroke="#F7F8F8" stroke-width="12" stroke-linecap="round"/></svg>
-      OrbisCast
+      TikCast PS4 · بث تيك توك
     </div>
     <span class="grow"></span>
-    <span class="pill" role="status"><i></i><span id="oc-pill">Not set up</span></span>
-    <button class="btn primary cta" id="oc-cta" disabled>Go live</button>
+    <span class="pill" role="status"><i></i><span id="oc-pill">غير مضبوط</span></span>
+    <button class="btn primary cta" id="oc-cta" disabled>ابدأ البث</button>
   </div>
-  <div class="notice" id="oc-standby" hidden>Remote Play is connected, so capture is paused. Disconnect Remote Play, then go live again.</div>
+  <div class="notice" id="oc-standby" hidden>ميزة Remote Play شغالة حالياً، فالبث متوقف مؤقتاً. افصل Remote Play وارجع اضغط ابدأ البث.</div>
 
   <div class="layout">
     <div class="col">
@@ -123,42 +131,47 @@ body>main{display:none!important}
         <div class="previewbar"><span id="oc-latency">Connecting to the console…</span><span class="grow"></span><span id="oc-slot-delay"></span></div>
       </div>
       <div class="stats">
-        <div class="stat"><span>On air</span><b id="oc-uptime">—</b></div>
-        <div class="stat"><span>Upload</span><b id="oc-kbps">—</b></div>
-        <div class="stat"><span>Dropped frames</span><b id="oc-dropped">—</b></div>
-        <div class="stat" id="oc-audio-stat"><span>Game audio</span><b id="oc-audio">—</b></div>
+        <div class="stat"><span>مدة البث</span><b id="oc-uptime">—</b></div>
+        <div class="stat"><span>سرعة الرفع</span><b id="oc-kbps">—</b></div>
+        <div class="stat"><span>إطارات مفقودة</span><b id="oc-dropped">—</b></div>
+        <div class="stat" id="oc-audio-stat"><span>صوت اللعبة</span><b id="oc-audio">—</b></div>
       </div>
       <div class="card stack" id="oc-levels" hidden>
-        <h3>Audio levels</h3>
-        <div class="meter"><span>Game</span><div class="bars"><div class="bar"><i></i><b></b></div><div class="bar"><i></i><b></b></div></div><output></output></div>
-        <div class="meter" id="oc-mic-meter"><span>Microphone</span><div class="bars"><div class="bar"><i></i><b></b></div></div><output></output></div>
+        <h3>مستوى الصوت</h3>
+        <div class="meter"><span>اللعبة</span><div class="bars"><div class="bar"><i></i><b></b></div><div class="bar"><i></i><b></b></div></div><output></output></div>
+        <div class="meter" id="oc-mic-meter"><span>المايك</span><div class="bars"><div class="bar"><i></i><b></b></div></div><output></output></div>
         <div class="meter" aria-hidden="true"><div class="ticks"><span>-60</span><span>-50</span><span>-40</span><span>-30</span><span>-20</span><span>-10</span><span>0 dB</span></div></div>
       </div>
       <div class="card row" id="oc-mic-card" hidden>
-        <div style="flex:1;min-width:0"><h3>Microphone</h3><div class="small muted">Adds your headset microphone to the broadcast. Auto keeps your voice at an even loudness.</div></div>
-        <select id="oc-mic" aria-label="Microphone" style="width:auto"><option value="0">Off</option><option value="1">Auto</option><option value="100">0 dB</option><option value="200">+6 dB</option><option value="400">+12 dB</option><option value="800">+18 dB</option><option value="1600">+24 dB</option></select>
+        <div style="flex:1;min-width:0"><h3>المايكروفون</h3><div class="small muted">يضيف صوت مايك السماعة للبث. وضع تلقائي (Auto) يوازن صوتك.</div></div>
+        <select id="oc-mic" aria-label="Microphone" style="width:auto"><option value="0">مغلق</option><option value="1">تلقائي (Auto)</option><option value="100">0 dB</option><option value="200">+6 dB</option><option value="400">+12 dB</option><option value="800">+18 dB</option><option value="1600">+24 dB</option></select>
       </div>
       <div class="card stack" id="oc-quality">
-        <div class="row"><h3>Stream quality</h3><span class="grow"></span><span class="small muted" id="oc-quality-note"></span></div>
+        <div class="row"><h3>جودة البث</h3><span class="grow"></span><span class="small muted" id="oc-quality-note"></span></div>
+        <div class="preset-row" id="oc-tt-presets">
+          <button type="button" class="preset-btn" data-h="720" data-f="30" data-b="2500">اقتصادي للنت الضعيف · 720p30 · 2.5 Mbps</button>
+          <button type="button" class="preset-btn" data-h="720" data-f="60" data-b="4500">موصى به لتيك توك · 720p60 · 4.5 Mbps</button>
+          <button type="button" class="preset-btn" data-h="1080" data-f="30" data-b="4500">عالي (PS4 Pro) · 1080p30 · 4.5 Mbps</button>
+        </div>
         <div class="row" style="flex-wrap:wrap">
-          <label class="field" style="flex:1;min-width:120px">Resolution
+          <label class="field" style="flex:1;min-width:120px">الدقة
             <select id="oc-res"></select>
           </label>
-          <label class="field" style="flex:1;min-width:110px">Frame rate
+          <label class="field" style="flex:1;min-width:110px">الإطارات (FPS)
             <select id="oc-fps"></select>
           </label>
-          <label class="field" style="flex:1;min-width:160px">Bitrate
+          <label class="field" style="flex:1;min-width:160px">البت ريت (Bitrate)
             <select id="oc-bitrate"></select>
           </label>
         </div>
-        <div class="small muted" id="oc-quality-hint">Applies before you go live. Lower resolution, frame rate, or bitrate on slower uploads.</div>
+        <div class="small muted" id="oc-quality-hint">عدّل الجودة قبل ما تبدأ البث. قلّل الدقة أو الإطارات إذا الإنترنت عندك ضعيف.</div>
       </div>
       <div class="card stack">
-        <div class="row" style="flex-wrap:wrap"><h3>Record on console</h3><span class="grow"></span><span id="oc-slot-record"></span><button class="btn" id="oc-clip" hidden>Clip last 30 s</button></div>
+        <div class="row" style="flex-wrap:wrap"><h3>التسجيل على الجهاز</h3><span class="grow"></span><span id="oc-slot-record"></span><button class="btn" id="oc-clip" hidden>قص آخر 30 ثانية</button></div>
         <div id="oc-slot-recinfo"></div>
         <div id="oc-slot-recordings"></div>
         <details>
-          <summary>Console settings</summary>
+          <summary>إعدادات الجهاز</summary>
           <div class="stack" style="margin-top:12px">
             <div id="oc-slot-profile"></div>
             <div id="oc-slot-storage"></div>
@@ -169,13 +182,13 @@ body>main{display:none!important}
 
     <div class="col">
       <div class="card stack" id="oc-setup" hidden>
-        <h3 style="font-size:16px">Where should OrbisCast stream?</h3>
+        <h3 style="font-size:16px">وين تريد تبث شاشة الـ PS4؟</h3>
         <div class="seg" role="group" aria-label="Streaming service">
-          <button type="button" data-dest="Twitch" aria-pressed="true">Twitch</button>
+          <button type="button" data-dest="TikTok" aria-pressed="true">TikTok LIVE</button>
+          <button type="button" data-dest="Twitch" aria-pressed="false">Twitch</button>
           <button type="button" data-dest="YouTube" aria-pressed="false">YouTube</button>
           <button type="button" data-dest="Facebook" aria-pressed="false">Facebook</button>
           <button type="button" data-dest="Restream" aria-pressed="false">Restream</button>
-          <button type="button" data-dest="Bilibili" aria-pressed="false">Bilibili</button>
           <button type="button" data-dest="Custom" aria-pressed="false">Custom</button>
         </div>
         <div class="stack" id="oc-signin">
@@ -185,44 +198,48 @@ body>main{display:none!important}
             <div class="code" id="oc-usercode">—</div>
             <div class="small muted" id="oc-wait">Waiting for you to approve…</div>
           </div>
-          <a href="#" class="small" id="oc-use-key">Use a stream key instead</a>
+          <a href="#" class="small" id="oc-use-key">أو استخدم مفتاح البث مباشرة</a>
         </div>
         <div class="stack" id="oc-key-form" hidden>
-          <label class="field" id="oc-server-field" hidden>RTMP / RTMPS server<input type="text" id="oc-server" autocomplete="off" spellcheck="false" placeholder="rtmps://example.com:443/live/"></label>
-          <label class="field">Stream key<input type="password" id="oc-key" autocomplete="off" spellcheck="false" placeholder="Paste the stream key"></label>
-          <a href="https://www.facebook.com/live/producer" target="_blank" rel="noopener" class="small" id="oc-key-help" hidden>Get your stream key in Facebook Live Producer</a>
-          <button class="btn primary" id="oc-save">Save on console</button>
-          <div class="small muted">The key is saved on the console and never shown again.</div>
+          <div class="tiktok-tip" id="oc-tt-tip" hidden>
+            افتح <a href="https://livecenter.tiktok.com/producer" target="_blank" rel="noopener">TikTok LIVE Producer</a> من الكمبيوتر أو الموبايل، ابدأ إعداد لايف، وانسخ <b>Server URL</b> و <b>Stream Key</b> والصقهم هنا.<br>
+            ملاحظة: رابط السيرفر ينحفظ تلقائياً، وبكل لايف جديد فقط غيّر مفتاح البث.
+          </div>
+          <label class="field" id="oc-server-field" hidden>رابط السيرفر (Server URL / RTMP أو RTMPS)<input type="text" id="oc-server" autocomplete="off" spellcheck="false" placeholder="rtmp://push-rtmp-...tiktokcdn.com/game"></label>
+          <label class="field">مفتاح البث (Stream Key)<input type="password" id="oc-key" autocomplete="off" spellcheck="false" placeholder="stream-... أو الصق الرابط الكامل"></label>
+          <a href="https://www.facebook.com/live/producer" target="_blank" rel="noopener" class="small" id="oc-key-help" hidden>احصل على مفتاح البث من المنصة</a>
+          <button class="btn primary" id="oc-save">حفظ على الـ PS4</button>
+          <div class="small muted">مفتاح البث ينحفظ بأمان داخل جهاز الـ PS4 وما ينعرض مرة ثانية.</div>
         </div>
       </div>
 
       <div class="card stack" id="oc-dest" hidden>
         <div class="row">
           <div class="avatar" id="oc-dest-initial">T</div>
-          <div style="flex:1;min-width:0"><div style="font-weight:600" id="oc-dest-name">Twitch</div><div class="small muted" id="oc-dest-sub">Key saved on console</div></div>
-          <button class="btn danger" id="oc-signout" hidden>Sign out</button>
-          <button class="btn" id="oc-change">Change</button>
+          <div style="flex:1;min-width:0"><div style="font-weight:600" id="oc-dest-name">TikTok LIVE</div><div class="small muted" id="oc-dest-sub">المفتاح محفوظ على الجهاز</div></div>
+          <button class="btn danger" id="oc-signout" hidden>تسجيل خروج</button>
+          <button class="btn" id="oc-change">تغيير</button>
         </div>
         <div class="stack" id="oc-meta" hidden>
-          <label class="field">Title<input type="text" id="oc-title" maxlength="140"></label>
-          <label class="field">Category<input type="text" id="oc-game" placeholder="Search a game"></label>
-          <button class="btn" id="oc-apply">Update stream info</button>
+          <label class="field">العنوان<input type="text" id="oc-title" maxlength="140"></label>
+          <label class="field">التصنيف<input type="text" id="oc-game" placeholder="ابحث عن لعبة"></label>
+          <button class="btn" id="oc-apply">تحديث معلومات البث</button>
         </div>
       </div>
 
       <div class="card stack" id="oc-chat-card" hidden>
-        <h3>Chat</h3>
+        <h3>الشات</h3>
         <div class="chat" id="oc-chat" aria-live="polite"></div>
-        <div class="row"><input type="text" id="oc-chat-in" placeholder="Send a message" style="flex:1"><button class="btn primary" id="oc-chat-send">Send</button></div>
+        <div class="row"><input type="text" id="oc-chat-in" placeholder="اكتب رسالة" style="flex:1"><button class="btn primary" id="oc-chat-send">إرسال</button></div>
       </div>
 
       <div class="card stack small" id="oc-shortcuts" hidden>
-        <h3 class="muted" style="font-size:13px">On the controller</h3>
-        <div class="row"><kbd>L1 + R1 + Touchpad</kbd>Open the quick menu in a game</div>
-        <div class="row"><kbd>L1 + R1 + L3</kbd>Go live or end the broadcast</div>
+        <h3 class="muted" style="font-size:13px">اختصارات يد التحكم داخل اللعبة</h3>
+        <div class="row"><kbd>L1 + R1 + Touchpad</kbd>فتح القائمة السريعة</div>
+        <div class="row"><kbd>L1 + R1 + L3</kbd>بدء أو إيقاف البث مباشرة</div>
       </div>
 
-      <div class="small muted" style="padding:0 18px">Enjoying OrbisCast? <a href="https://github.com/thedavidweng/orbiscast" target="_blank" rel="noopener">Star it on GitHub</a></div>
+      <div class="small muted" style="padding:0 18px">مبني على <a href="https://github.com/thedavidweng/orbiscast" target="_blank" rel="noopener">OrbisCast</a> (GPL-3.0) ومخصص لبث PS4 GoldHEN إلى تيك توك لايف.</div>
     </div>
   </div>
   <div class="toast" id="oc-toast" role="status" hidden></div>
@@ -232,12 +249,13 @@ body>main{display:none!important}
 (function(){
   const $ = id => document.getElementById(id);
   const root = $('oc');
-  const PRESETS = {Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Facebook:'rtmps://live-api-s.facebook.com:443/rtmp/', Restream:'rtmp://live.restream.io/live/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/', Custom:''};
+  const PRESETS = {TikTok:'', Twitch:'rtmp://ingest.global-contribute.live-video.net/app/', YouTube:'rtmp://a.rtmp.youtube.com/live2/', Facebook:'rtmps://live-api-s.facebook.com:443/rtmp/', Restream:'rtmp://live.restream.io/live/', Bilibili:'rtmp://live-push.bilivideo.com/live-bvc/', Custom:''};
   const KEY_HELP = {
-    Facebook:{href:'https://www.facebook.com/live/producer', text:'Get your stream key in Facebook Live Producer'},
-    Restream:{href:'https://restream.io/settings/streaming-setup', text:'Get your stream key in Restream'}
+    TikTok:{href:'https://livecenter.tiktok.com/producer', text:'فتح TikTok LIVE Producer لجلب الرابط والمفتاح'},
+    Facebook:{href:'https://www.facebook.com/live/producer', text:'احصل على مفتاح البث من Facebook Live Producer'},
+    Restream:{href:'https://restream.io/settings/streaming-setup', text:'احصل على مفتاح البث من Restream'}
   };
-  let settings = {}, status = {}, cfg = {}, pick = 'Twitch', editing = false, keyMode = false, signing = null, chatWs = null, toastTimer = null, titleDirty = false, gameDirty = false, recActive = false;
+  let settings = {}, status = {}, cfg = {}, pick = 'TikTok', editing = false, keyMode = false, signing = null, chatWs = null, toastTimer = null, titleDirty = false, gameDirty = false, recActive = false;
   const BITRATE_LABELS = {1000:'Very low', 1500:'Low', 2500:'Standard', 3500:'Medium', 4500:'High', 6000:'Best', 8000:'Ultra', 10000:'Max'};
   const DEFAULT_PRESETS = [1000, 1500, 2500, 3500, 4500, 6000, 8000, 10000];
   function bitrateLabel(kbps){
@@ -294,10 +312,16 @@ body>main{display:none!important}
     if(cfg.bitrate_kbps) brEl.value = String(cfg.bitrate_kbps);
     brEl.disabled = locked || changing;
 
-    if(changing) noteEl.textContent = 'Applying…';
-    else if(status.standby) noteEl.textContent = 'Locked during Remote Play';
-    else if(locked) noteEl.textContent = status.active ? 'Locked while live' : 'Locked while recording';
+    if(changing) noteEl.textContent = 'جاري التطبيق…';
+    else if(status.standby) noteEl.textContent = 'مغلق أثناء Remote Play';
+    else if(locked) noteEl.textContent = status.active ? 'مغلق أثناء البث' : 'مغلق أثناء التسجيل';
     else noteEl.textContent = '';
+
+    document.querySelectorAll('#oc-tt-presets .preset-btn').forEach(btn => {
+      const h = +btn.dataset.h;
+      const supported = resList.indexOf(h) >= 0;
+      btn.disabled = locked || changing || !supported;
+    });
   }
   async function loadConfig(){
     try{
@@ -321,10 +345,10 @@ body>main{display:none!important}
     }catch(e){ return {ok:false}; }
   }
   function startError(j){
-    if(j && j.error === 'standby') return 'Paused while Remote Play is connected. Disconnect Remote Play, then try again.';
-    if(j && j.error === 'active') return 'Broadcast is already running.';
-    if(j && j.error === 'changing') return 'Capture quality is updating. Try again in a moment.';
-    return 'Couldn\'t start the broadcast. Check your network and stream key, then try again.';
+    if(j && j.error === 'standby') return 'البث متوقف مؤقتاً لأن Remote Play شغال. افصله وحاول مرة ثانية.';
+    if(j && j.error === 'active') return 'البث شغال أصلاً.';
+    if(j && j.error === 'changing') return 'جاري تغيير جودة البث، انتظر لحظة وحاول مرة ثانية.';
+    return 'ما قدرنا نبدأ البث. تأكد من الإنترنت ومفتاح البث وحاول مرة ثانية.';
   }
   async function loadSettings(){ const r = await fetch('/oc/settings', {cache:'no-store'}); settings = r.ok ? await r.json() : {}; }
 
@@ -352,26 +376,30 @@ body>main{display:none!important}
     document.querySelectorAll('body>main dialog').forEach(d => root.append(d));
     const pc = $('profile-controls'); if(pc){ pc.hidden = false; }
     const sd = document.querySelector('#oc details.storage-settings'); if(sd){ sd.open = true; sd.querySelector('summary').hidden = true; }
-    document.title = 'OrbisCast Web Studio';
+    document.title = 'TikCast PS4 · بث تيك توك';
+    try{
+      const savedTt = localStorage.getItem('tikcast_tt_server');
+      if(savedTt && !$('oc-server').value) $('oc-server').value = savedTt;
+    }catch(e){}
   }
 
   function render(){
     const s = status, dest = settings.dest, acct = OrbisAuth.active(settings), tw = acct && acct.login, yt = acct && !acct.login && acct.name;
     const state = s.standby ? 'standby' : s.connected ? 'live' : s.active ? 'connecting' : s.configured ? 'ready' : 'setup';
     root.dataset.state = state;
-    $('oc-pill').textContent = {standby:'Paused · Remote Play', live:'Live', connecting:'Connecting…', ready:'Ready', setup:'Not set up'}[state];
+    $('oc-pill').textContent = {standby:'متوقف · Remote Play', live:'مباشر الآن', connecting:'جاري الاتصال…', ready:'جاهز للبث', setup:'غير مضبوط'}[state];
     const cta = $('oc-cta');
-    cta.textContent = s.active ? 'End broadcast' : 'Go live';
+    cta.textContent = s.active ? 'إنهاء البث' : 'ابدأ البث';
     cta.disabled = !s.active && (!s.configured || s.standby);
     $('oc-standby').hidden = !s.standby;
-    const liveName = s.live_service || s.live_host || dest || 'Live';
+    const liveName = s.live_service || s.live_host || dest || 'مباشر';
     $('oc-onair').textContent = liveName + ' · ' + clock(s.uptime_s);
     $('oc-uptime').textContent = s.active ? clock(s.uptime_s) : '—';
     $('oc-kbps').textContent = s.connected ? (s.kbps/1000).toFixed(1) + ' Mbps' : '—';
     const total = (s.frames_sent||0) + (s.frames_dropped||0);
     $('oc-dropped').textContent = s.active ? (s.frames_dropped||0) + (total ? ' (' + (100*s.frames_dropped/total).toFixed(2) + '%)' : '') : '—';
     const noAudio = s.connected && !s.audio_sent && s.uptime_s > 5;
-    $('oc-audio').textContent = !s.connected ? '—' : s.audio_sent ? 'Detected' : noAudio ? 'Not detected' : '—';
+    $('oc-audio').textContent = !s.connected ? '—' : s.audio_sent ? 'شغال' : noAudio ? 'غير مكتشف' : '—';
     $('oc-audio-stat').classList.toggle('warn', noAudio);
     $('oc-mic-card').hidden = s.mic === undefined;
     $('oc-mic-meter').hidden = !s.mic;
@@ -385,16 +413,19 @@ body>main{display:none!important}
     $('oc-chat-card').hidden = !tw;
     $('oc-clip').hidden = !tw;
     $('oc-clip').disabled = !s.connected;
-    $('oc-dest-name').textContent = tw ? 'Twitch · @' + tw : yt ? 'YouTube · ' + yt : (dest || 'Custom RTMP');
-    $('oc-dest-initial').textContent = (dest || 'R').charAt(0);
-    $('oc-dest-sub').textContent = tw || yt ? 'Signed in · key synced to console' : 'Key saved on console';
+    $('oc-dest-name').textContent = tw ? 'Twitch · @' + tw : yt ? 'YouTube · ' + yt : (dest || 'TikTok LIVE');
+    $('oc-dest-initial').textContent = (dest || 'T').charAt(0);
+    $('oc-dest-sub').textContent = tw || yt ? 'مسجّل دخول · المفتاح محفوظ' : 'الرابط والمفتاح محفوظان على الـ PS4';
     document.querySelectorAll('#oc .seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dest === pick)));
     const oauth = pick === 'Twitch' || pick === 'YouTube';
     $('oc-signin').hidden = !oauth || keyMode;
     const saved = settings[pick.toLowerCase()];
-    $('oc-login').textContent = saved ? 'Use ' + pick + ' · ' + (saved.login ? '@' + saved.login : saved.name) : 'Sign in with ' + pick;
+    $('oc-login').textContent = saved ? 'استخدام ' + pick + ' · ' + (saved.login ? '@' + saved.login : saved.name) : 'تسجيل الدخول إلى ' + pick;
     $('oc-key-form').hidden = oauth && !keyMode;
-    $('oc-server-field').hidden = pick !== 'Custom';
+    const needsServer = pick === 'TikTok' || pick === 'Custom';
+    $('oc-server-field').hidden = !needsServer;
+    $('oc-tt-tip').hidden = pick !== 'TikTok';
+    $('oc-server').placeholder = pick === 'TikTok' ? 'rtmp://push-rtmp-...tiktokcdn.com/game' : 'rtmps://example.com:443/live/';
     const help = KEY_HELP[pick];
     $('oc-key-help').hidden = !help;
     if(help){ $('oc-key-help').href = help.href; $('oc-key-help').textContent = help.text; }
@@ -491,10 +522,24 @@ body>main{display:none!important}
     refresh();
   };
 
+  document.querySelectorAll('#oc-tt-presets .preset-btn').forEach(btn => {
+    btn.onclick = async () => {
+      const h = +btn.dataset.h, f = +btn.dataset.f, b = +btn.dataset.b;
+      btn.disabled = true;
+      const r1 = await post('/capture/profile?height=' + h);
+      const r2 = await post('/capture/fps?fps=' + f);
+      const r3 = await post('/capture/bitrate?kbps=' + b);
+      await loadConfig();
+      if(r1.ok && r2.ok && r3.ok) toast('تم ضبط الجودة: ' + h + 'p · ' + f + 'fps · ' + (b/1000).toFixed(1) + ' Mbps');
+      else toast('تعذّر تطبيق بعض إعدادات الجودة.');
+      renderQuality();
+    };
+  });
+
   $('oc-cta').onclick = async () => {
     const cta = $('oc-cta'); cta.disabled = true;
-    if(status.active){ await post('/rtmp/stop'); toast('Broadcast ended.'); }
-    else{ const j = await post('/rtmp/start'); toast(j.ok ? 'Going live on ' + (settings.dest || 'your server') + '…' : startError(j)); }
+    if(status.active){ await post('/rtmp/stop'); toast('تم إنهاء البث.'); }
+    else{ const j = await post('/rtmp/start'); toast(j.ok ? 'جاري بدء البث على ' + (settings.dest || 'السيرفر') + '…' : startError(j)); }
     refresh();
   };
 
@@ -502,8 +547,8 @@ body>main{display:none!important}
   $('oc-use-key').onclick = e => { e.preventDefault(); keyMode = true; stopSignIn(); render(); };
   $('oc-change').onclick = () => {
     editing = true;
-    const mapped = settings.dest === 'Facebook Live' ? 'Facebook' : settings.dest === 'Custom RTMP' ? 'Custom' : settings.dest;
-    pick = mapped && PRESETS[mapped] !== undefined ? mapped : 'Twitch';
+    const mapped = settings.dest === 'TikTok LIVE' ? 'TikTok' : settings.dest === 'Facebook Live' ? 'Facebook' : settings.dest === 'Custom RTMP' ? 'Custom' : settings.dest;
+    pick = mapped && PRESETS[mapped] !== undefined ? mapped : 'TikTok';
     render();
   };
   $('oc-title').addEventListener('input', () => { titleDirty = true; });
@@ -515,29 +560,33 @@ body>main{display:none!important}
     try{ await OrbisAuth.signOut(settings, prev); }
     catch(e){ toast(OrbisAuth.message(e)); return; }
     leaveTwitch();
-    toast('Signed out of ' + prev + '. Stream key stays saved on the console.');
+    toast('تم تسجيل الخروج من ' + prev + '.');
     render();
   };
 
   $('oc-save').onclick = async () => {
     const key = $('oc-key').value.trim(), server = $('oc-server').value.trim();
-    if(!key){ toast('Paste a stream key first.'); return; }
+    if(!key){ toast('الصق مفتاح البث (Stream Key) أولاً.'); return; }
     let url = '';
-    if(pick === 'Custom'){
+    if(pick === 'TikTok' || pick === 'Custom'){
       if(/^rtmps?:\/\//.test(key)){ url = key; }
-      else if(!server){ toast('Enter the RTMP or RTMPS server URL first.'); return; }
-      else { url = server.replace(/\/+$/, '') + '/' + key.replace(/^\/+/, ''); }
+      else if(!server){ toast('أدخل رابط السيرفر (Server URL) الذي يبدأ بـ rtmp:// أو rtmps://'); return; }
+      else if(!/^rtmps?:\/\//.test(server)){ toast('رابط السيرفر لازم يبدأ بـ rtmp:// أو rtmps://'); return; }
+      else {
+        url = server.replace(/\/+$/, '') + '/' + key.replace(/^\/+/, '');
+        if(pick === 'TikTok'){ try{ localStorage.setItem('tikcast_tt_server', server.replace(/\/+$/, '')); }catch(e){} }
+      }
     } else {
       url = /^rtmps?:\/\//.test(key) ? key : PRESETS[pick] + key.replace(/^\/+/, '');
     }
     const j = await post('/rtmp/config', url);
-    if(!j.ok){ toast('That stream address isn\'t valid. Check the server URL and key.'); return; }
-    const destLabel = pick === 'Custom' ? 'Custom RTMP' : pick === 'Facebook' ? 'Facebook Live' : pick;
+    if(!j.ok){ toast('الرابط أو المفتاح غير صالح. تأكد منهم وحاول مرة ثانية.'); return; }
+    const destLabel = pick === 'TikTok' ? 'TikTok LIVE' : pick === 'Custom' ? 'Custom RTMP' : pick === 'Facebook' ? 'Facebook Live' : pick;
     try{ await OrbisAuth.useKey(settings, destLabel); }
     catch(e){ toast(OrbisAuth.message(e)); return; }
     keyMode = false; leaveTwitch();
     $('oc-key').value = ''; editing = false;
-    toast(settings.dest + ' key saved on the console.');
+    toast('تم حفظ إعدادات ' + settings.dest + ' على الـ PS4 بنجاح.');
     refresh();
   };
 
